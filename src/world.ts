@@ -26,13 +26,15 @@ import type {
 import { nowIso } from 'cortico/core/util.ts';
 import type { QzoneWatcherConfig } from './config.ts';
 import { QZONE_WATCHER_CONFIG_GROUP } from './config.ts';
-import { QzonePoller, type NewComment } from './qzone-poller.ts';
+import { QzoneApiError, QzonePoller, type NewComment } from './qzone-poller.ts';
 
 const ENV_PROMPT_FILE = fileURLToPath(new URL('./ENV_PROMPT.md', import.meta.url));
 
 interface WatcherState {
   /** 已通知过的 commentId 集合（存在文件里，重启不丢）。 */
   seenComments: string[];
+  /** 确认原文已删除的动态（贴主 QQ 号 + tid），后续轮询不再请求详情。 */
+  deletedFeeds: string[];
   /** 当天日期（YYYY-MM-DD），用于每日计数重置。 */
   day: string;
   /** 当天已推送数。 */
@@ -171,7 +173,7 @@ export class QzoneWatcherWorld implements World {
           label: '监听状态数据',
           kind: 'disk',
           location: join(this.dataDir, 'qzone-watcher-state.json'),
-          note: '已通知过的评论 ID 列表和每日计数。清除后下次启动会重新初始化扫描。',
+          note: '已通知的评论、已删除动态和每日计数。清除后下次轮询会重新初始化扫描。',
           stat: () => this.storageStat(),
           clear: async () => this.clearState(),
         },
@@ -189,12 +191,12 @@ export class QzoneWatcherWorld implements World {
         : '未轮询';
     const identity = this.identityResolved ? `bot=${this.botUin}` : 'bot 身份未取得（每次轮询重试）';
     return `今日推送 ${this.state.dailyCount}/${this.cfg.dailyNotifyLimit}，已记录评论 ${this.state.seenComments.length} 条，`
-      + `上次轮询：${lastPoll}（${lastResult}），${identity}`;
+      + `已跳过删除动态 ${this.state.deletedFeeds.length} 条，上次轮询：${lastPoll}（${lastResult}），${identity}`;
   }
 
   /** storage.clear() 的实现：清空状态文件。 */
   private async clearState(): Promise<string> {
-    this.state = { seenComments: [], day: '', dailyCount: 0, lastNotifyAt: 0, initialized: false };
+    this.state = { seenComments: [], deletedFeeds: [], day: '', dailyCount: 0, lastNotifyAt: 0, initialized: false };
     this.saveState();
     return '已清空监听状态。下次轮询将重新初始化扫描。';
   }
@@ -322,6 +324,8 @@ export class QzoneWatcherWorld implements World {
       // 收集所有评论
       const allComments: NewComment[] = [];
       for (const feed of feeds) {
+        const feedKey = `${feed.uin}:${feed.tid}`;
+        if (this.state.deletedFeeds.includes(feedKey)) continue;
         try {
           const comments = await this.poller.getComments(feed.tid, feed.uin);
           for (const c of comments) {
@@ -336,6 +340,13 @@ export class QzoneWatcherWorld implements World {
             });
           }
         } catch (e) {
+          if (e instanceof QzoneApiError && e.deletedFeed) {
+            this.state.deletedFeeds.push(feedKey);
+            this.state.deletedFeeds = this.state.deletedFeeds.slice(-500);
+            this.saveState();
+            host.log.info('动态原文已删除，后续轮询跳过', { tid: feed.tid, uin: feed.uin });
+            continue;
+          }
           // 单条动态解析失败不影响其他
           this.host.log.warn(`getComments failed for tid=${feed.tid}`, e);
         }
@@ -449,11 +460,12 @@ export class QzoneWatcherWorld implements World {
     if (deferred > 0) {
       text += `\n（还有 ${deferred} 条评论留到下次推送）`;
     }
-    text += `\n请用 qq_qzone(action=reply, tid=对应动态的tid, content=你的回复) 逐条回复。`;
+    text += `\n请用 qq_qzone(action=reply, tid=对应动态的tid, uin=该条的feedUin, content=你的回复) 逐条回复。`;
 
     // meta 里带结构化的评论列表，方便主模型程序化处理
     const commentList = comments.map((c) => ({
       tid: c.feedTid,
+      feedUin: c.feedUin,
       commentId: c.commentId,
       operatorNick: c.name,
       operatorUin: c.uin,
@@ -519,6 +531,9 @@ export class QzoneWatcherWorld implements World {
         const raw = JSON.parse(readFileSync(this.stateFile, 'utf8')) as Partial<WatcherState>;
         return {
           seenComments: Array.isArray(raw.seenComments) ? raw.seenComments : [],
+          deletedFeeds: Array.isArray(raw.deletedFeeds)
+            ? raw.deletedFeeds.filter((key): key is string => typeof key === 'string').slice(-500)
+            : [],
           day: typeof raw.day === 'string' ? raw.day : '',
           dailyCount: typeof raw.dailyCount === 'number' ? raw.dailyCount : 0,
           lastNotifyAt: typeof raw.lastNotifyAt === 'number' ? raw.lastNotifyAt : 0,
@@ -528,7 +543,7 @@ export class QzoneWatcherWorld implements World {
     } catch {
       // 加载失败不阻断启动，用空状态
     }
-    return { seenComments: [], day: '', dailyCount: 0, lastNotifyAt: 0, initialized: false };
+    return { seenComments: [], deletedFeeds: [], day: '', dailyCount: 0, lastNotifyAt: 0, initialized: false };
   }
 
   private saveState(): void {

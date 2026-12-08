@@ -17,8 +17,8 @@ const EVENTS: EventDescribe[] = [
   {
     type: 'qq.qzone.comment',
     description: {
-      zh: '你的 QQ 空间动态下有新评论。请用 qq_qzone(action=reply, tid=事件meta里的tid, content=你的回复) 回复。评论原文、评论者、tid 都在事件 meta 里。',
-      en: 'A new comment appeared under your Qzone post. Reply with qq_qzone(action=reply, tid=from meta, content=your reply).',
+      zh: 'QQ 空间动态下有新评论。逐条读取事件 meta.comments，用 qq_qzone(action=reply, tid=该条tid, uin=该条feedUin, content=你的回复) 回复。',
+      en: 'New Qzone comments. For each item in meta.comments, reply with qq_qzone(action=reply, tid=item.tid, uin=item.feedUin, content=your reply).',
     },
   },
 ];

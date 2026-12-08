@@ -63,6 +63,20 @@ bot 的 QQ 号在**每次轮询里惰性获取**（`get_login_info`），成功�
 
 评论的回复（楼中楼）嵌套在 SnowLuma 返回数据的 `replies` 字段里。插件递归读取，展平到统一列表，和顶级评论一起处理。事件 meta 里每条评论带 `parentCommentId`（空=顶级评论，非空=楼中楼）和 `isReply` 字段，主模型可以据此区分。
 
+### 已删除动态与读取失败
+
+动态列表可能仍包含已删除的原文。详情接口明确返回 `code=-8` 或“原文已经被删除”时，插件记录该动态并继续检查其他动态，后续轮询和重启后都跳过它，避免反复触发 SnowLuma 警告。删除记录按贴主 QQ 号与 tid 区分，最多保留 500 条；清空监听状态会一起清除。
+
+权限不足、网络超时及其他未知错误只跳过本轮，后续仍会重试，不会永久忽略可能恢复的动态。协议端的 `wording` / `message` / `msg` 会保留在错误日志里，便于定位。
+
+### 与 qq-final 的职责和回复限制
+
+已核对 qq-final **0.6.61**：它提供 `qq_qzone(action=reply)`，也能在收到 `qq.message.comment.new` 后请求主模型回复，但没有定时拉取评论的逻辑。协议端不推此事件时，仍需要本插件发现新评论。
+
+本插件的 `meta.comments` 为每条评论提供 `feedUin`（动态贴主），回复时用 `uin=feedUin`，避免好友动态被错误地按 bot 自己的空间处理。
+
+“检测楼中楼”和“发送楼中楼回复”是两回事：qq-final 0.6.61 接受 `comment_id` 与 `comment_uin`，但还需协议端支持。已核对的 SnowLuma **2.1.1** 的 `comment_qzone` 只实现向动态发表一级评论，没有传递这两个参数。因此默认在对应动态下发表评论回复对方；不能保证回复挂在指定评论下面。
+
 ### 多条评论合并推送
 
 一次轮询发现的多条新评论**合并成一条事件**推送，而不是逐条推。主模型收到后分别调 `qq_qzone(action=reply)` 逐条回复。
@@ -199,6 +213,7 @@ cortico-world-qzone-watcher/
 ```json
 {
   "seenComments": ["tid::commentId", "tid:parentCommentId:commentId", ...],
+  "deletedFeeds": ["feedUin:tid", ...],
   "day": "2026-10-28",
   "dailyCount": 3,
   "lastNotifyAt": 1730083200000,
@@ -207,6 +222,7 @@ cortico-world-qzone-watcher/
 ```
 
 - `seenComments`：去重 key 列表（`tid:parentCommentId:commentId`），超过 500 条自动裁剪
+- `deletedFeeds`：确认原文已删除的动态，最多保留 500 条；兼容没有此字段的旧状态文件
 - `initialized`：是否完成初始化扫描（持久化，重启不丢）
 - 跨天时自动重置 `dailyCount`
 - 可在控制台数据页清除（清除后重新初始化扫描）

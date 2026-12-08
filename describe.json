@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "name": "cortico-world-qzone-watcher",
-  "version": "0.1.0",
+  "version": "0.1.4",
   "describe": {
     "tools": [],
     "events": [
@@ -15,8 +15,8 @@
       {
         "type": "qq.qzone.comment",
         "description": {
-          "zh": "你的 QQ 空间动态下有新评论（可能多条）。事件 meta.comments 数组里每条含 tid/commentId/operatorNick/original/feedText。用 qq_qzone(action=reply, tid=对应动态的tid, content=你的回复) 逐条回复。",
-          "en": "New comments under your Qzone posts (possibly multiple). Each item in meta.comments has tid/commentId/operatorNick/original/feedText. Reply to each with qq_qzone(action=reply)."
+          "zh": "QQ 空间动态下有新评论（可能多条）。事件 meta.comments 数组里每条含 tid/feedUin/commentId/operatorNick/original/feedText。用 qq_qzone(action=reply, tid=该条tid, uin=该条feedUin, content=你的回复) 逐条回复。",
+          "en": "New Qzone comments (possibly multiple). Each item in meta.comments has tid/feedUin/commentId/operatorNick/original/feedText. Reply with qq_qzone(action=reply, tid=item.tid, uin=item.feedUin, content=your reply)."
         }
       }
     ],
@@ -25,11 +25,12 @@
         "key": "worlds.qzone-watcher.envPrompt",
         "title": "QQ空间评论监听 · 环境提示词",
         "role": "envPrompt",
-        "content": "{{qzone-watcher.status}}\n\n收到 `qq.qzone.comment` 事件时，用 `qq_qzone(action=reply, tid=事件 meta 里的 tid, content=你的回复)` 回复评论。回复要自然、一句话，别客套。评论原文和评论者都在事件 meta 里。"
+        "content": "{{qzone-watcher.status}}\n\n收到 `qq.qzone.comment` 事件时，逐条读取 meta.comments，用 `qq_qzone(action=reply, tid=该条tid, uin=该条feedUin, content=你的回复)` 回复。uin 是动态贴主，不是评论者。这会发表一级评论；只有确认协议端支持楼中楼时，才核对 detail 后同时传 comment_id 和 comment_uin。回复要自然、一句话，别客套。工具提示可能已发表时先核对，不要自动重试。"
       }
     ]
   },
   "changelog": {
+    "0.1.4": "- 确认已删除的动态持久跳过，读取失败时继续扫描其他动态；临时错误后续仍重试。\n- 保留协议端错误原因，兼容旧状态，清空状态时重置删除记录。\n- 评论事件增加动态贴主 feedUin，修正好友动态回复参数与楼中楼支持说明。",
     "0.1.0": "- 初始版本：定时轮询 SnowLuma qzone API，发现新评论后推事件给主模型。\n- 配合 cortico-world-qq-final 的 qq_qzone(action=reply) 工具实现评论自动回复。\n- 不提供工具，只推事件；回复内容由主模型决定。"
   }
 }

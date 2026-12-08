@@ -44,6 +44,19 @@ export interface PollerOptions {
   log: Logger;
 }
 
+/** 保留协议端的失败原因，区分已删除的动态和可恢复的请求失败。 */
+export class QzoneApiError extends Error {
+  readonly deletedFeed: boolean;
+
+  constructor(action: string, retcode: unknown, detail: string) {
+    super(`${action}: failed (retcode ${retcode ?? 'missing'})${detail ? `: ${detail}` : ''}`);
+    this.name = 'QzoneApiError';
+    // code=-8 是空间详情的业务错误，不能把 OneBot 的通用 retcode 当成删除标志。
+    this.deletedFeed = action === 'get_qzone_msg_detail'
+      && /(?:\bcode\s*=\s*-8\b|原文(?:已经|已)被删除)/i.test(detail);
+  }
+}
+
 export class QzonePoller {
   constructor(private readonly opts: PollerOptions) {}
 
@@ -71,9 +84,15 @@ export class QzonePoller {
     if (!resp.ok) throw new Error(`HTTP ${resp.status}: ${action}`);
     const result: unknown = await resp.json();
     if (!result || typeof result !== 'object') throw new Error(`${action}: invalid response`);
-    const env = result as { status?: string; retcode?: number; data?: unknown };
+    const env = result as {
+      status?: string; retcode?: number; data?: unknown;
+      wording?: unknown; message?: unknown; msg?: unknown;
+    };
     if (env.status !== 'ok' || Number(env.retcode) !== 0) {
-      throw new Error(`${action}: failed (retcode ${env.retcode ?? 'missing'})`);
+      const detail = [env.wording, env.message, env.msg]
+        .filter((value): value is string => typeof value === 'string' && !!value.trim())
+        .join('; ');
+      throw new QzoneApiError(action, env.retcode, detail);
     }
     return env.data;
   }
