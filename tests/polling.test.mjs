@@ -90,7 +90,8 @@ test('已删除动态只请求一次，其他动态继续读取，重启后仍�
   assert.equal(events.length, 1);
   assert.equal(events[0].meta.comments[0].tid, 'healthy');
   assert.equal(events[0].meta.comments[0].feedUin, '20003');
-  assert.match(events[0].text, /uin=该条的feedUin/);
+  assert.match(events[0].text, /tid=[^，]+，feedUin=20003/);
+  assert.match(events[0].text, /uin=对应动态的feedUin/);
   assert.deepEqual(JSON.parse(readFileSync(stateFile, 'utf8')).deletedFeeds, ['20001:deleted']);
   assert.ok(world.state.seenComments.includes('old::1'));
 

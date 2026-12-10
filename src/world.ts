@@ -445,7 +445,7 @@ export class QzoneWatcherWorld implements World {
 
     for (const [tid, list] of byFeed) {
       const feedText = list[0]!.feedText.slice(0, 80);
-      lines.push(`动态「${feedText}」（tid=${tid}）：`);
+      lines.push(`动态「${feedText}」（tid=${tid}，feedUin=${list[0]!.feedUin}）：`);
       for (const c of list) {
         // 区分顶级评论和楼中楼回复
         if (c.parentCommentId) {
@@ -460,7 +460,7 @@ export class QzoneWatcherWorld implements World {
     if (deferred > 0) {
       text += `\n（还有 ${deferred} 条评论留到下次推送）`;
     }
-    text += `\n请用 qq_qzone(action=reply, tid=对应动态的tid, uin=该条的feedUin, content=你的回复) 逐条回复。`;
+    text += `\n请用 qq_qzone(action=reply, tid=对应动态的tid, uin=对应动态的feedUin, content=你的回复) 逐条回复。uin 填动态作者（feedUin），不是评论人的 QQ。`;
 
     // meta 里带结构化的评论列表，方便主模型程序化处理
     const commentList = comments.map((c) => ({
